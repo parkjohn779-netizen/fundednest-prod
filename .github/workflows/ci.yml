@@ -21,7 +21,7 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
@@ -55,7 +55,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
@@ -98,7 +98,7 @@ jobs:
       # Baked into the build: the API is on its own port here, unlike production.
       CSP_EXTRA_CONNECT: http://localhost:4000 ws://localhost:4000
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
@@ -158,7 +158,7 @@ jobs:
       backend-image: ${{ steps.meta.outputs.backend-image }}
       frontend-image: ${{ steps.meta.outputs.frontend-image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: docker/setup-buildx-action@v3
 
@@ -217,7 +217,7 @@ jobs:
       group: production-deploy
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Roll out to production via Docker Swarm (zero-downtime)
         env:
