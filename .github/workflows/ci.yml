@@ -1,0 +1,287 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+
+# A new push to a PR replaces its running checks. Runs on main are never
+# cancelled: that could stop a deploy half way.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        working-directory: .
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Test
+        run: npm run test
+        env:
+          NODE_ENV: test
+          MONGO_URI: mongodb://localhost:27017/fundednest_ci
+          JWT_ACCESS_SECRET: ci_access_secret_min_32_characters_long
+          JWT_REFRESH_SECRET: ci_refresh_secret_min_32_characters_long
+
+      - name: Build
+        run: npm run build
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        working-directory: .
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:4000/api
+          NEXT_PUBLIC_SOCKET_URL: http://localhost:4000
+
+  # Not a dependency of the deploy yet: it runs on every change so the suite
+  # can prove itself stable before it's allowed to block a release.
+  e2e:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      MONGO_URI: mongodb://localhost:27017/fundednest_e2e
+      JWT_ACCESS_SECRET: ci_access_secret_min_32_characters_long
+      JWT_REFRESH_SECRET: ci_refresh_secret_min_32_characters_long_2
+      MARKET_DATA_PROVIDER: mock
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api
+      NEXT_PUBLIC_SOCKET_URL: http://localhost:4000
+      E2E_SKIP_WEBSERVER: "1"
+      # Baked into the build: the API is on its own port here, unlike production.
+      CSP_EXTRA_CONNECT: http://localhost:4000 ws://localhost:4000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Start MongoDB
+        run: |
+          (DEV_MONGO_DB=fundednest_e2e node backend/scripts/dev-mongo.mjs > mongo.log 2>&1 &)
+          for i in $(seq 1 60); do nc -z localhost 27017 && exit 0; sleep 1; done
+          echo "MongoDB did not start"
+          exit 1
+
+      - name: Seed the database
+        run: |
+          npm run seed --workspace=backend
+          npm run seed:e2e --workspace=backend
+
+      - name: Build the frontend
+        run: npm run build --workspace=frontend
+
+      - name: Start the app
+        run: |
+          (npm run dev --workspace=backend > backend.log 2>&1 &)
+          (cd frontend && cp -R public .next/standalone/frontend/public && cp -R .next/static .next/standalone/frontend/.next/static && cd .next/standalone/frontend && PORT=3000 HOSTNAME=127.0.0.1 node server.js > ../../../../frontend.log 2>&1 &)
+          for i in $(seq 1 45); do
+            curl -fs http://localhost:4000/api/ready >/dev/null && curl -fs http://localhost:3000 >/dev/null && exit 0
+            sleep 2
+          done
+          echo "The app did not start"
+          exit 1
+
+      - name: Run the end-to-end tests
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium
+          npm run e2e
+
+      - name: Show server logs on failure
+        if: failure()
+        run: tail -n 60 mongo.log backend.log frontend.log 2>/dev/null || true
+
+  # Everything below only runs on a real push to main (never on PRs), and
+  # only after backend/frontend tests pass. Images are built once, here: a
+  # build that fails stops the deploy, so a separate check would only repeat it.
+  build-and-push:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend-image: ${{ steps.meta.outputs.backend-image }}
+      frontend-image: ${{ steps.meta.outputs.frontend-image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set image tags
+        id: meta
+        run: |
+          REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          echo "backend-image=ghcr.io/${REPO_LOWER}-backend:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "frontend-image=ghcr.io/${REPO_LOWER}-frontend:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "repo-lower=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.backend-image }}
+            ghcr.io/${{ steps.meta.outputs.repo-lower }}-backend:latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: frontend/Dockerfile
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://fundednest.in/api
+            NEXT_PUBLIC_SOCKET_URL=https://fundednest.in
+            NEXT_PUBLIC_SITE_URL=https://fundednest.in
+            NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=${{ secrets.GOOGLE_SITE_VERIFICATION }}
+            NEXT_PUBLIC_GA_MEASUREMENT_ID=${{ secrets.GA_MEASUREMENT_ID }}
+            NEXT_PUBLIC_SENTRY_DSN=${{ secrets.SENTRY_DSN_FRONTEND }}
+          tags: |
+            ${{ steps.meta.outputs.frontend-image }}
+            ghcr.io/${{ steps.meta.outputs.repo-lower }}-frontend:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    environment: production
+    # One deploy at a time, in order. Queued, never cancelled.
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Roll out to production via Docker Swarm (zero-downtime)
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+          BACKEND_IMAGE: ${{ needs.build-and-push.outputs.backend-image }}
+          FRONTEND_IMAGE: ${{ needs.build-and-push.outputs.frontend-image }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if ! ssh-keyscan -T 15 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null; then
+            echo "::error::Can't reach $HOST on port 22. Check the server is running, its firewall allows SSH, and the DEPLOY_HOST secret is right."
+            exit 1
+          fi
+
+          SSH="ssh -i ~/.ssh/deploy_key $DEPLOY_USER@$HOST"
+
+          $SSH "echo '$GH_TOKEN' | docker login ghcr.io -u '$GH_ACTOR' --password-stdin"
+
+          $SSH "mkdir -p ~/fundednest/nginx ~/fundednest/scripts"
+          scp -i ~/.ssh/deploy_key scripts/check-production-env.sh "$DEPLOY_USER@$HOST:~/fundednest/scripts/"
+          scp -i ~/.ssh/deploy_key docker-stack.prod.yml "$DEPLOY_USER@$HOST:~/fundednest/docker-stack.prod.yml"
+          # nginx.conf was never part of this sync - it was hand-placed on
+          # the server once and every change committed to the repo since
+          # then silently never reached production. `docker stack deploy`
+          # alone wouldn't pick up a changed bind-mounted file either (the
+          # nginx service's own spec doesn't change), so an explicit reload
+          # is required after the file lands - `nginx -s reload` is a
+          # graceful config reload (new workers spawn with the new config,
+          # old ones drain in-flight requests), not a restart.
+          scp -i ~/.ssh/deploy_key nginx/nginx.conf "$DEPLOY_USER@$HOST:~/fundednest/nginx/nginx.conf"
+
+          $SSH "cd ~/fundednest && \
+            set -a && source .env.production && source backend/.env.production && set +a && \
+            bash scripts/check-production-env.sh && \
+            export DEPLOY_DIR=\$HOME/fundednest && \
+            export BACKEND_IMAGE='$BACKEND_IMAGE' && \
+            export FRONTEND_IMAGE='$FRONTEND_IMAGE' && \
+            docker stack deploy -c docker-stack.prod.yml fundednest --with-registry-auth --detach=false && \
+            docker exec \$(docker ps -q -f name=fundednest_nginx) nginx -s reload && \
+            docker exec \$(docker ps -q -f name=fundednest_backend) node dist/scripts/syncIndexes.js"
+
+      - name: Verify the live site is ready after rollout
+        id: verify
+        run: |
+          sleep 5
+          for i in 1 2 3 4 5; do
+            if curl -fsS https://fundednest.in/api/ready; then exit 0; fi
+            sleep 5
+          done
+          echo "Readiness check failed after deploy"
+          exit 1
+
+      - name: Roll back if the live site is not ready
+        # Only when the rollout itself succeeded. If it failed, Swarm has
+        # already rolled back, and a second rollback would restore the bad one.
+        if: failure() && steps.verify.outcome == 'failure'
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$HOST" \
+            "docker service rollback fundednest_backend; docker service rollback fundednest_frontend"

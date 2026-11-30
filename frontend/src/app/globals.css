@@ -1,0 +1,256 @@
+@import "tailwindcss";
+
+/* ============================================================
+   FundedNest — "Aether" design system.
+
+   Deep midnight ground, slate panels with hairline borders, one electric
+   indigo for actions and a restrained cyan for focus and live states.
+   Every surface is a single solid colour: no gradients, glows or glass.
+   Depth comes from the step between surface colours and the hairlines.
+
+   The token NAMES are unchanged from the previous system on purpose:
+   every screen already reads them, so the whole app moves to the new
+   palette from this one file, and components only need restyling where
+   their shape changes.
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* Ground and the three panel steps above it. */
+  --background: #0b0f19;
+  --surface: #111827;
+  --surface-2: #161e2e;
+  --surface-3: #1e293b;
+
+  /* Hairlines. Solid colours rather than white-alpha so they stay exact. */
+  --surface-border: #1f2937;
+  --surface-border-strong: #334155;
+
+  --foreground: #f1f5f9;
+  --muted: #a3afc2;
+  /* 4.6:1 on --surface-3, the lightest surface small text sits on. */
+  --muted-2: #8391a7;
+
+  /* Electric indigo: fills for primary actions and selected states. */
+  --brand: #4f46e5;
+  --brand-hover: #4338ca;
+  /* Light indigo for links and accent text: indigo itself is too dark to
+     read as text on this ground. 9:1 on --surface. */
+  --accent-a: #a5b4fc;
+  /* Cyan: focus rings, live data, verification states. Used sparingly. */
+  --accent-b: #22d3ee;
+  --accent-c: #38bdf8;
+
+  --danger: #f87171;
+  --warning: #fbbf24;
+  --success: #34d399;
+
+  --radius: 8px;
+  --radius-lg: 16px;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-surface-border: var(--surface-border);
+  --color-surface-border-strong: var(--surface-border-strong);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-2: var(--muted-2);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-accent-a: var(--accent-a);
+  --color-accent-b: var(--accent-b);
+  --color-accent-c: var(--accent-c);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-jakarta);
+  --font-mono: var(--font-jetbrains);
+  --radius-plain: var(--radius);
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+/* Figures line up in columns: prices, balances and P&L update in place. */
+table,
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-b);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: rgb(79 70 229 / 0.45);
+  color: #ffffff;
+}
+
+/* ---- Surfaces -------------------------------------------------------- */
+
+/* The standard container: a solid slate panel with one hairline. */
+.panel,
+.card-premium {
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+/* Featured containers: the same solid panel with an indigo hairline.
+   One or two per screen at most, or nothing stands out. */
+.panel-accent {
+  border: 1px solid rgb(99 102 241 / 0.55);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+/* Inset well for figures and secondary content inside a panel. */
+.well {
+  border: 1px solid rgb(255 255 255 / 0.06);
+  border-radius: var(--radius);
+  background: #0d1220;
+}
+
+/* Small caps label above section headings and on field labels. */
+.eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-b);
+}
+
+/* Pill tag: "Most popular", status chips, the hero's top badge. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid rgb(56 189 248 / 0.3);
+  border-radius: 9999px;
+  background: rgb(79 70 229 / 0.12);
+  padding: 0.25rem 0.75rem;
+  font-size: 12px;
+  font-weight: 500;
+  color: #c7d2fe;
+}
+
+/* ---- Motion ---------------------------------------------------------- */
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-toast-in {
+  animation: toast-in 160ms ease-out;
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-modal-in {
+  animation: modal-in 160ms ease-out;
+}
+
+@keyframes modal-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-modal-backdrop-in {
+  animation: modal-backdrop-in 160ms ease-out;
+}
+
+/* Skeleton placeholder: one solid colour that breathes. */
+@keyframes shimmer {
+  0%,
+  100% {
+    background-color: var(--surface-2);
+  }
+  50% {
+    background-color: var(--surface-3);
+  }
+}
+
+.animate-shimmer {
+  background-color: var(--surface-2);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* A live-status dot that breathes. */
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.animate-pulse-dot {
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+.animate-fade-in-up,
+.reveal,
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

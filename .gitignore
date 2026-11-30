@@ -1,0 +1,26 @@
+node_modules/
+dist/
+build/
+.next/
+*.log
+.env
+.env.*
+!.env.example
+!.env.local.example
+!.env.*.example
+coverage/
+.DS_Store
+*.tsbuildinfo
+mongo-data/
+redis-data/
+nginx/certs/*
+!nginx/certs/.gitkeep
+load-tests/accounts.json
+backups/
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/e2e/.auth/
+
+# Local editor and agent settings
+.claude/

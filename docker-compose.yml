@@ -1,0 +1,101 @@
+services:
+  mongo:
+    # Pinned to 7.0, not 8.0: the 8.0 image is incompatible with Linux
+    # kernel 6.19+ (MongoDB SERVER-121912) - hits exactly the kernel shipped
+    # on current Ubuntu 26.04 AMIs. 7.0 covers everything this app uses
+    # (standard Mongoose CRUD/aggregation/transactions, nothing 8.0-exclusive).
+    image: mongo:7.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_DATABASE: fundednest
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?MONGO_ROOT_USERNAME must be set in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD must be set in .env}
+    volumes:
+      - mongo-data:/data/db
+    # No host port mapping - only reachable from other containers on this
+    # compose network by service name (mongo:27017). Exposing this on the
+    # host puts trader PII/balances one open port away from the internet on
+    # any VPS without a strict host firewall.
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "-u", "${MONGO_ROOT_USERNAME:?}", "-p", "${MONGO_ROOT_PASSWORD:?}", "--authenticationDatabase", "admin", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 1g
+    cpus: 1.0
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}"]
+    volumes:
+      - redis-data:/data
+    # Same reasoning as mongo - internal network only.
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?}", "--no-auth-warning", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+    cpus: 0.5
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      MONGO_URI: mongodb://${MONGO_ROOT_USERNAME:?}:${MONGO_ROOT_PASSWORD:?}@mongo:27017/fundednest?authSource=admin
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+    mem_limit: 1g
+    cpus: 1.0
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api}
+        NEXT_PUBLIC_SOCKET_URL: ${NEXT_PUBLIC_SOCKET_URL:-http://localhost:4000}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:3000"
+    mem_limit: 1g
+    cpus: 1.0
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      # Shared with the host's certbot for zero-downtime renewals (ACME
+      # HTTP-01 challenge files land here, nginx serves them directly - see
+      # /.well-known/acme-challenge/ location in nginx.conf).
+      - ./nginx/certbot-webroot:/var/www/certbot
+    depends_on:
+      - frontend
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    mem_limit: 256m
+    cpus: 0.5
+
+volumes:
+  mongo-data:
+  redis-data:

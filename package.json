@@ -1,0 +1,43 @@
+{
+  "name": "fundednest",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:backend": "npm run dev --workspace=backend",
+    "dev:frontend": "npm run dev --workspace=frontend",
+    "build:backend": "npm run build --workspace=backend",
+    "build:frontend": "npm run build --workspace=frontend",
+    "test:backend": "npm run test --workspace=backend",
+    "seed": "npm run seed --workspace=backend",
+    "lint": "npm run lint --workspace=backend && npm run lint --workspace=frontend"
+  },
+  "overrides": {
+    "@types/socket.io-client": "npm:@types/node@^20",
+    "axios": "^1.21.0",
+    "lodash": "^4.17.24",
+    "crypto-js": "^4.2.0",
+    "elliptic": "^6.6.1",
+    "metaapi.cloud-sdk": {
+      "axios": "^1.21.0",
+      "crypto-js": "^4.2.0",
+      "lodash": "^4.17.24",
+      "metaapi.cloud-copyfactory-sdk": {
+        "axios": "^1.21.0"
+      },
+      "metaapi.cloud-metastats-sdk": {
+        "axios": "^1.21.0"
+      }
+    },
+    "metaapi.cloud-copyfactory-sdk": {
+      "axios": "^1.21.0"
+    },
+    "metaapi.cloud-metastats-sdk": {
+      "axios": "^1.21.0"
+    },
+    "postcss": "^8.5.18",
+    "sharp": "^0.35.0"
+  }
+}
