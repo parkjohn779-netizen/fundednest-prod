@@ -35,7 +35,7 @@
     "nanoid": "^5.0.7",
     "nodemailer": "^10.3.1",
     "otplib": "^13.4.1",
-    "pdfkit": "^0.19.1",
+    "pdfkit": "^0.21.0",
     "pino": "^9.3.2",
     "pino-http": "^10.2.0",
     "qrcode": "^1.5.4",
